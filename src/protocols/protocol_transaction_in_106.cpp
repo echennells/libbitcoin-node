@@ -392,7 +392,8 @@ void protocol_transaction_in_106::do_handle_submit(const code& ec,
     // before it arrives. Unknown prevout is not misbehavior, as announcement
     // order is not constrained and orphans are not pooled. Locked tx is final
     // to a peer one block ahead, as locks are evaluated against presumed next
-    // block, so neither lock is misbehavior. Rate and suspension cannot be
+    // block, so neither lock is misbehavior. Nor is immature coinbase spend,
+    // as maturity is evaluated likewise. Rate and suspension cannot be
     // advertised below bip133, so a tx violating either is not misbehavior
     // (see protocol_transaction_in_70013). Peer cannot know extent of a
     // conflict component held here.
@@ -404,6 +405,7 @@ void protocol_transaction_in_106::do_handle_submit(const code& ec,
         (ec != system::error::double_spend) &&
         (ec != system::error::absolute_time_locked) &&
         (ec != system::error::relative_time_locked) &&
+        (ec != system::error::coinbase_maturity) &&
         (ec != system::error::missing_previous_output))
     {
         LOGR("Tx from [" << opposite() << "] " << ec.message());
