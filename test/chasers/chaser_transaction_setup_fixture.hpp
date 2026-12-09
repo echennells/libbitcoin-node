@@ -259,6 +259,50 @@ inline bool stored_paid(node::query& query) NOEXCEPT
         query.push_confirmed(query.to_header(block.hash()), true);
 }
 
+// A coinbase of an anyone-can-spend output, unique to its height.
+inline chain::transaction maturing(uint32_t height) NOEXCEPT
+{
+    const chain::input null{ chain::point{}, chain::script{}, max_uint32 };
+    const chain::operations ops{ { chain::opcode::push_positive_1 } };
+    return chain::transaction
+    {
+        1u,
+        chain::inputs{ null },
+        chain::outputs{ { parent_value, chain::script{ ops } } },
+        height
+    };
+}
+
+// A block of the maturing coinbase of the height, confirmed above the top.
+inline bool confirmed_maturing(node::query& query, uint32_t height) NOEXCEPT
+{
+    const auto& header1 = parent_block().header();
+    const chain::header header
+    {
+        1u, query.get_top_confirmed_hash(), null_hash,
+        header1.timestamp() + height, header1.bits(), 0u
+    };
+
+    const chain::block block{ header, { maturing(height) } };
+    const database::context context{ deployed, height, 0 };
+    return query.set(block, context, {}, false, true) &&
+        query.push_candidate(query.to_header(block.hash())) &&
+        query.push_confirmed(query.to_header(block.hash()), true);
+}
+
+// The parent confirmed in block 1, and a block of a maturing coinbase at each
+// height from 2 to 100, so the coinbase of block 2 is mature at block 102.
+inline bool stored_maturing(node::query& query) NOEXCEPT
+{
+    const auto heights = std::views::iota(2_u32, 101_u32);
+    const auto confirmed = [&](uint32_t height) NOEXCEPT
+    {
+        return confirmed_maturing(query, height);
+    };
+
+    return stored_parent(query) && std::ranges::all_of(heights, confirmed);
+}
+
 // Block 1 of a coinbase and a spend of the parent.
 inline const chain::block& reorganized_block() NOEXCEPT
 {
@@ -1257,6 +1301,19 @@ struct chaser_transaction_paid_setup_fixture
             config.node.pool.coinbase_weight = 3'999'348;
             config.node.pool.estimate_room = 1;
         }, stored_paid)
+    {
+    }
+};
+
+struct chaser_transaction_maturing_setup_fixture
+  : chaser_transaction_setup_fixture
+{
+    inline chaser_transaction_maturing_setup_fixture()
+      : chaser_transaction_setup_fixture([](configuration& config)
+        {
+            config.network.enable_relay = true;
+            config.node.currency_window_minutes = 0;
+        }, stored_maturing)
     {
     }
 };

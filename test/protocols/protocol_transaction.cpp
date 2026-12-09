@@ -147,6 +147,23 @@ BC_FIXTURE_TEST_CASE(protocol_transaction_in__transaction__requested_missing_pre
     BC_REQUIRE(!received_before_pong(peer::get_data::command));
 }
 
+BC_FIXTURE_TEST_CASE(protocol_transaction_in__transaction__requested_coinbase_mature_above_next_block__not_stopped, chaser_transaction_maturing_setup_fixture)
+{
+    BC_REQUIRE(handshake(0, peer::level::maximum_protocol, true));
+
+    const auto immature = spend(maturing(2).hash(false), parent_value);
+    const auto valid = spend(parent_value);
+    send(peer::inventory{ { { type_id::transaction, immature->hash(false) }, { type_id::transaction, valid->hash(false) } } }, node_version->value);
+    BC_REQUIRE(!receive(peer::get_data::command).empty());
+
+    send(peer::transaction{ immature }, node_version->value);
+    send(peer::transaction{ valid }, node_version->value);
+    BC_REQUIRE(archived(valid->hash(false)));
+
+    send(peer::ping{ 42 }, node_version->value);
+    BC_REQUIRE(!dropped(peer::pong::command));
+}
+
 BC_FIXTURE_TEST_CASE(protocol_transaction_in__transaction__requested_overspent__stopped, chaser_transaction_pooling_setup_fixture)
 {
     BC_REQUIRE(handshake(0, peer::level::maximum_protocol, true));
