@@ -863,6 +863,33 @@ struct chaser_transaction_setup_fixture
         return false;
     }
 
+    // True once the act notifies the tx as pooled.
+    bool notified(const database::tx_link& link,
+        const std::function<void()>& act)
+    {
+        // The promise is shared, as the subscription may outlive the call.
+        const auto shared = std::make_shared<std::promise<void>>();
+        auto done = shared->get_future();
+        std::promise<void> subscribed{};
+        node_.subscribe_chase([=](const code& ec, event_value value) NOEXCEPT
+        {
+            const auto pooled = to_chase(value) == chase::transaction &&
+                to_payload<chase::transaction>(value).link == link;
+            if (!ec && pooled)
+                shared->set_value();
+
+            return !ec && !pooled;
+        }, [&](const code&, object_key) NOEXCEPT
+        {
+            subscribed.set_value();
+        });
+
+        subscribed.get_future().wait();
+        act();
+        using namespace std::chrono;
+        return done.wait_for(seconds(10)) == std::future_status::ready;
+    }
+
     // The first count of pool scans reported from the act, empty if fewer.
     using pool_events = std::vector<node::pool_event>;
     pool_events reported(size_t count, const std::function<void()>& act)

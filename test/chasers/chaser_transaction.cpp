@@ -432,6 +432,31 @@ BC_FIXTURE_TEST_CASE(chaser_transaction__reorganized__parent_submitted__spender_
     BC_REQUIRE(restored);
 }
 
+// Spender of a pooled block tx is out once the block is popped, and is pooled
+// again by revalidation.
+BC_FIXTURE_TEST_CASE(chaser_transaction__reorganized__spender_revalidated__notified, chaser_transaction_single_setup_fixture)
+{
+    const auto first = spend(parent_value - 1'000);
+    const auto admitted = submit(package({ first }));
+    const auto block = confirm(first);
+    const auto raised = bumped(3);
+    const auto second = spend(first->hash(false), parent_value - 3'000);
+    const auto result = submit(package({ second }));
+    const auto link = query_.to_tx(second->hash(false));
+    const auto popped = query_.pop_confirmed();
+    const auto pooled = notified(link, [&]()
+    {
+        node_.notify(node::error::success, chases::reorganized{ block });
+    });
+
+    BC_REQUIRE_EQUAL(admitted.first, node::error::success);
+    BC_REQUIRE(!block.is_terminal());
+    BC_REQUIRE(raised);
+    BC_REQUIRE_EQUAL(result.first, node::error::success);
+    BC_REQUIRE(popped);
+    BC_REQUIRE(pooled);
+}
+
 BC_AUTO_TEST_SUITE_END()
 
 BC_AUTO_TEST_SUITE(chaser_transaction_scan_tests)
