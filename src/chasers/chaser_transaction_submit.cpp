@@ -124,10 +124,15 @@ void chaser_transaction::do_submit(const transactions_cptr& txs, bool test,
         return;
     }
 
-    enter(std::make_shared<submission>(submission
+    const auto set = std::make_shared<submission>(submission
     {
         txs, slot, network::unix_time(), test, announced, handler, {}, now()
-    }));
+    });
+
+    if (slot < relay_slots)
+        set->released = relay_.releases.at(slot);
+
+    enter(set);
 }
 
 // private
@@ -346,10 +351,22 @@ bool chaser_transaction::is_dependent(const submission& set) const NOEXCEPT
 }
 
 // private
+// Slot of set, none if released since set was submitted.
+size_t chaser_transaction::origin(const submission& set) const NOEXCEPT
+{
+    if (set.slot >= relay_slots ||
+        relay_.releases.at(set.slot) != set.released)
+        return relay_slots;
+
+    return set.slot;
+}
+
+// private
 // Set tx is stored if confirmed or confirmable (not coinbase), held by peer.
 void chaser_transaction::hold(submission& set) NOEXCEPT
 {
     const auto& query = archive();
+    const auto slot = origin(set);
     set.stored.resize(set.txs->size());
     set.sigops_of.resize(set.txs->size());
     for (size_t index{}; index < set.txs->size(); ++index)
@@ -362,12 +379,12 @@ void chaser_transaction::hold(submission& set) NOEXCEPT
             continue;
 
         set.held.insert(tx.get_hash(false));
-        if (set.slot >= relay_slots)
+        if (slot >= relay_slots)
             continue;
 
         const auto row = query.pool.to_pool_row(link);
         if (!row.is_terminal())
-            set_right_into(marks(row.value), set.slot);
+            set_right_into(marks(row.value), slot);
     }
 }
 
@@ -532,7 +549,7 @@ code chaser_transaction::clear(size_t& at, submission& set,
         set.cleared = true;
     }
 
-    if (!admitted.empty() && !relay(admitted, set.slot, relay_.relaying))
+    if (!admitted.empty() && !relay(admitted, origin(set), relay_.relaying))
     {
         at = set.first;
         return fault(database::error::integrity);
