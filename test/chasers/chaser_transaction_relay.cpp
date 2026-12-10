@@ -271,6 +271,74 @@ BC_FIXTURE_TEST_CASE(chaser_transaction__release_relay__reserved_again__marks_cl
     BC_REQUIRE(recorded(events) == expected);
 }
 
+// Set submitted and slot released on strand, so release precedes validated
+// set, which clears after it.
+BC_FIXTURE_TEST_CASE(chaser_transaction__release_relay__announced_set_cleared_after__marks_cleared, chaser_transaction_pooling_setup_fixture)
+{
+    const auto tx = spend(parent_value);
+    const relayed expected{ { tx->hash(false), 0b01 } };
+    BC_REQUIRE_EQUAL(reserve_relaying(), 0u);
+
+    std::promise<result> promise{};
+    auto cleared = promise.get_future();
+    node_.submit(package({}), false, [&](const code&, size_t) NOEXCEPT
+    {
+        node_.submit_announced(package({ tx }), 0, [&](const code& ec, size_t index) NOEXCEPT
+        {
+            promise.set_value({ ec, index });
+        });
+
+        node_.release_relay(0);
+    });
+
+    BC_REQUIRE_EQUAL(cleared.get().first, node::error::success);
+    BC_REQUIRE_EQUAL(reserve_relaying(), 0u);
+
+    const auto events = record();
+    node_.set_relay_rate(0, 1);
+    node_.set_relay_rate(0, 0);
+    BC_REQUIRE(!get_confirmable_txs().first);
+    BC_REQUIRE(recorded(events) == expected);
+}
+
+// Announced set waits on set of its tx, and slot is released before it
+// reenters, its tx then stored.
+BC_FIXTURE_TEST_CASE(chaser_transaction__release_relay__announced_set_reentered_after__marks_cleared, chaser_transaction_pooling_setup_fixture)
+{
+    const auto tx = spend(parent_value);
+    const relayed expected{ { tx->hash(false), 0b01 } };
+    BC_REQUIRE_EQUAL(reserve_relaying(), 0u);
+
+    std::promise<result> first{};
+    std::promise<result> second{};
+    auto pooled = first.get_future();
+    auto reentered = second.get_future();
+    node_.submit(package({}), false, [&](const code&, size_t) NOEXCEPT
+    {
+        node_.submit(package({ tx }), false, [&](const code& ec, size_t index) NOEXCEPT
+        {
+            first.set_value({ ec, index });
+        });
+
+        node_.submit_announced(package({ tx }), 0, [&](const code& ec, size_t index) NOEXCEPT
+        {
+            second.set_value({ ec, index });
+        });
+
+        node_.release_relay(0);
+    });
+
+    BC_REQUIRE_EQUAL(pooled.get().first, node::error::success);
+    BC_REQUIRE_EQUAL(reentered.get().first, node::error::duplicate_transaction);
+    BC_REQUIRE_EQUAL(reserve_relaying(), 0u);
+
+    const auto events = record();
+    node_.set_relay_rate(0, 1);
+    node_.set_relay_rate(0, 0);
+    BC_REQUIRE(!get_confirmable_txs().first);
+    BC_REQUIRE(recorded(events) == expected);
+}
+
 // A compaction renumbers the kept row, which keeps its mark.
 BC_FIXTURE_TEST_CASE(chaser_transaction__compact__held_child_renumbered__not_swept, chaser_transaction_compacting_setup_fixture)
 {

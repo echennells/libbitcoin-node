@@ -283,6 +283,7 @@ private:
         submit_handler handler{};
         system::chain::context ctx{};
         std::chrono::steady_clock::time_point begin{};
+        uint64_t released{};
         std::vector<size_t> reserved{};
         std::vector<code> accepted{};
         code checked{};
@@ -305,6 +306,7 @@ private:
     using row_marks = std::vector<uint64_t>;
     using rate_slots = std::array<uint64_t, relay_slots>;
     using key_slots = std::array<object_key, relay_slots>;
+    using release_slots = std::array<uint64_t, relay_slots>;
 
     static size_t to_rate(const system::chain::transaction& tx) NOEXCEPT;
     system::pool::algorithm::totals_t block_limit() const NOEXCEPT;
@@ -320,6 +322,7 @@ private:
     void complete(const submission_ptr& set, const code& ec,
         size_t index) NOEXCEPT;
     bool is_dependent(const submission& set) const NOEXCEPT;
+    size_t origin(const submission& set) const NOEXCEPT;
     void hold(submission& set) NOEXCEPT;
     bool spends_held(const submission& set,
         const system::chain::transaction& tx) const NOEXCEPT;
@@ -432,12 +435,13 @@ private:
         query::pool_arrivals arrivals{};
     };
 
-    // Relay slots, their rates and keys, and the marks of the pool rows.
+    // Relay slots, their rates, keys and releases, and marks of the pool rows.
     struct relay_state
     {
         row_marks marks{};
         rate_slots rates{};
         key_slots keys{};
+        release_slots releases{};
         uint64_t relaying{};
         uint64_t owed{};
         uint64_t swept{};

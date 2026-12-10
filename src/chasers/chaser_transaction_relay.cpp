@@ -119,6 +119,7 @@ void chaser_transaction::do_release_relay(size_t slot) NOEXCEPT
     for (auto& mark: relay_.marks)
         set_right_into(mark, slot, false);
 
+    ++relay_.releases.at(slot);
     relay_.rates.at(slot) = zero;
     relay_.keys.at(slot) = {};
     set_right_into(relay_.relaying, slot, false);
