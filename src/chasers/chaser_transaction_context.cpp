@@ -380,7 +380,16 @@ void chaser_transaction::do_revalidated(const tx_links_cptr& links,
 
     context_.due = true;
     if (!sweep())
+    {
         fault(error::transaction11);
+        return;
+    }
+
+    for (const auto& link: valid)
+    {
+        ++generation_;
+        notify(error::success, chases::transaction{ link });
+    }
 }
 
 void chaser_transaction::start_scan(bool remap) NOEXCEPT
