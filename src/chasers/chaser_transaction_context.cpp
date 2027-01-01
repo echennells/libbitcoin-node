@@ -328,7 +328,7 @@ bool chaser_transaction::renew() NOEXCEPT
 
 // Rows left out by flags are revalidated once per change of flags, and rows
 // not validated once per change of pool context, so failing row is retried
-// only under another context.
+// only under another context, or once another row passes.
 void chaser_transaction::start_revalidation() NOEXCEPT
 {
     BC_ASSERT(stranded());
@@ -447,6 +447,13 @@ void chaser_transaction::do_revalidated(const tx_links_cptr& links,
 
     LOGN("Revalidated (" << count << ") of (" << links->size()
         << ") pooled txs.");
+
+    // A failing row may spend one that passed.
+    if (is_nonzero(count) && count < links->size())
+    {
+        context_.retried.flags = {};
+        context_.unvalidated = true;
+    }
 
     context_.due = true;
     if (!sweep())

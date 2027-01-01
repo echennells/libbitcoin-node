@@ -260,6 +260,14 @@ BC_FIXTURE_TEST_CASE(chaser_transaction__start__pool_top_popped__relative_spende
     BC_REQUIRE_EQUAL(height.value, max_uint32);
 }
 
+BC_FIXTURE_TEST_CASE(chaser_transaction__start__generations_without_flags__each_revalidated, chaser_transaction_generations_setup_fixture)
+{
+    const auto txs = generations();
+    BC_REQUIRE(presented(query_.to_tx(txs.at(0)->hash(false))));
+    BC_REQUIRE(presented(query_.to_tx(txs.at(1)->hash(false))));
+    BC_REQUIRE(presented(query_.to_tx(txs.at(2)->hash(false))));
+}
+
 BC_FIXTURE_TEST_CASE(chaser_transaction__organized__block__pool_top, chaser_transaction_single_setup_fixture)
 {
     const auto block = confirm();
@@ -290,6 +298,26 @@ BC_FIXTURE_TEST_CASE(chaser_transaction__reorganized__pooled_block_tx__present, 
     const auto link = query_.to_tx(tx->hash(false));
     const auto before = cell(link);
     const auto block = confirm(tx);
+    const auto bounded = celled(link, pool::algorithm::boundary);
+    const auto popped = query_.pop_confirmed();
+    node_.notify(node::error::success, chases::reorganized{ block });
+
+    const auto restored = celled(link, before);
+    BC_REQUIRE_EQUAL(result.first, node::error::success);
+    BC_REQUIRE(pool::algorithm::is_present(before));
+    BC_REQUIRE(!block.is_terminal());
+    BC_REQUIRE(bounded);
+    BC_REQUIRE(popped);
+    BC_REQUIRE(restored);
+}
+
+BC_FIXTURE_TEST_CASE(chaser_transaction__reorganized__generations_of_block__each_revalidated, chaser_transaction_pooling_setup_fixture)
+{
+    const auto txs = generations();
+    const auto result = submit(package(txs));
+    const auto link = query_.to_tx(txs.back()->hash(false));
+    const auto before = cell(link);
+    const auto block = confirm_all(txs);
     const auto bounded = celled(link, pool::algorithm::boundary);
     const auto popped = query_.pop_confirmed();
     node_.notify(node::error::success, chases::reorganized{ block });

@@ -227,6 +227,30 @@ inline bool pooled_spend(node::query& query) NOEXCEPT
         query.pool.set_pooled(link, *tx, database::context{ 0, 1, 0 }, 0);
 }
 
+// A chain of three txs above the confirmed parent.
+inline chain::transaction_cptrs generations() NOEXCEPT
+{
+    const auto first = spend(parent_value - 1'000);
+    const auto second = spend(first->hash(false), parent_value - 3'000);
+    const auto third = spend(second->hash(false), parent_value - 6'000);
+    return { first, second, third };
+}
+
+// The chain pooled in a pooling store, as if before activation of any flag.
+inline bool pooled_generations(node::query& query) NOEXCEPT
+{
+    query.set_pooling();
+    const auto txs = generations();
+    const database::context context{ 0, 1, 0 };
+    return stored_parent(query) && std::ranges::all_of(txs,
+        [&](const auto& tx) NOEXCEPT
+        {
+            database::tx_link link{};
+            return !query.set_code(link, *tx) &&
+                query.pool.set_pooled(link, *tx, context, 0);
+        });
+}
+
 // Mainnet block 1 archived as a header without txs.
 inline bool stored_header(node::query& query) NOEXCEPT
 {
@@ -843,10 +867,31 @@ struct chaser_transaction_setup_fixture
         return link;
     }
 
+    // Confirm a block of a coinbase and the txs, and notify of it.
+    database::header_link confirm_all(const chain::transaction_cptrs& txs)
+    {
+        const auto link = push_all(txs);
+        if (!link.is_terminal())
+            node_.notify(node::error::success, chases::organized{ link });
+
+        return link;
+    }
+
     // Confirm a block of a coinbase, and the tx if any, in the store only,
     // timestamped as given, or after genesis by its height if zero, under
     // the flags.
     database::header_link push(const chain::transaction::cptr& tx={},
+        uint32_t timestamp=0, uint32_t flags=0)
+    {
+        chain::transaction_cptrs txs{};
+        if (tx)
+            txs.push_back(tx);
+
+        return push_all(txs, timestamp, flags);
+    }
+
+    // As push, of a coinbase and all of the txs.
+    database::header_link push_all(const chain::transaction_cptrs& spends,
         uint32_t timestamp=0, uint32_t flags=0)
     {
         const system::settings bitcoin{ chain::selection::mainnet };
@@ -868,7 +913,7 @@ struct chaser_transaction_setup_fixture
             1u, query_.get_top_confirmed_hash(), null_hash, time, bits, 0u
         };
         chain::transactions txs{ coinbase };
-        if (tx)
+        for (const auto& tx: spends)
             txs.push_back(*tx);
 
         const chain::block block{ header, txs };
@@ -1080,6 +1125,22 @@ struct chaser_transaction_setup_fixture
         while (steady_clock::now() < deadline)
         {
             if (cell(link) == value)
+                return true;
+
+            std::this_thread::sleep_for(milliseconds(10));
+        }
+
+        return false;
+    }
+
+    // True once the pool cell of the tx is present.
+    bool presented(const database::tx_link& link)
+    {
+        using namespace std::chrono;
+        const auto deadline = steady_clock::now() + seconds(10);
+        while (steady_clock::now() < deadline)
+        {
+            if (pool::algorithm::is_present(cell(link)))
                 return true;
 
             std::this_thread::sleep_for(milliseconds(10));
@@ -1616,6 +1677,19 @@ struct chaser_transaction_relay_off_setup_fixture
             config.network.enable_relay = false;
             config.node.currency_window_minutes = 0;
         }, pooled_spend)
+    {
+    }
+};
+
+struct chaser_transaction_generations_setup_fixture
+  : chaser_transaction_setup_fixture
+{
+    inline chaser_transaction_generations_setup_fixture()
+      : chaser_transaction_setup_fixture([](configuration& config)
+        {
+            config.network.enable_relay = true;
+            config.node.currency_window_minutes = 0;
+        }, pooled_generations)
     {
     }
 };
