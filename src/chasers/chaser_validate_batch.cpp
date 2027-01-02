@@ -376,6 +376,10 @@ code chaser_validate::do_process_silent_batch(bool bank) NOEXCEPT
         return network::error::operation_canceled;
     }
 
+    // Recoverable, even if the condition has since cleared.
+    if (ec == database::error::disk_full)
+        return ec;
+
     if (ec)
         return error::batch7;
 

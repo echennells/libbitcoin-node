@@ -399,6 +399,18 @@ BC_AUTO_TEST_CASE(full_node__fault__success__not_fault_locked)
     BC_REQUIRE(!query_.is_fault_locked());
 }
 
+BC_AUTO_TEST_CASE(full_node__fault__disk_full_cleared__resumed)
+{
+    BC_REQUIRE(initialize());
+    BC_REQUIRE(!start());
+    BC_REQUIRE(!run());
+    auto future = subscribe(chase::suspend);
+    node_.fault(database::error::disk_full);
+    BC_REQUIRE(ready(future));
+    BC_REQUIRE(!query_.is_fault_locked());
+    BC_REQUIRE(await([&]() { return !node_.suspended(); }));
+}
+
 BC_AUTO_TEST_CASE(full_node__resume__faulted__not_resumed)
 {
     BC_REQUIRE(initialize());
