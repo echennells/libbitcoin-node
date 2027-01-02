@@ -523,13 +523,20 @@ void full_node::suspend(const code& ec) NOEXCEPT
 
 void full_node::fault(const code& ec) NOEXCEPT
 {
-    if (query_.is_full())
+    // The full condition may have cleared since it caused the failure.
+    if (query_.is_full() ||
+        (ec == database::error::disk_full && !query_.is_fault()))
     {
         LOGF("Disk full [" << query_.get_space()
             << "] bytes required following, " << ec.message());
+
+        // Suspend before notify, as recovery resumes upon space.
+        suspend(ec);
         notify(ec, chases::space{});
+        return;
     }
-    else if (query_.is_fault())
+
+    if (query_.is_fault())
     {
         LOGF("Store fault (unrecoverable) '" << query_.get_fault().message()
             << "' following, " << ec.message());

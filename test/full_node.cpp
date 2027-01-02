@@ -399,6 +399,18 @@ BC_AUTO_TEST_CASE(full_node__fault__success__not_fault_locked)
     BC_REQUIRE(!query_.is_fault_locked());
 }
 
+BC_AUTO_TEST_CASE(full_node__fault__disk_full_cleared__resumed)
+{
+    BC_REQUIRE(initialize());
+    BC_REQUIRE(!start());
+    BC_REQUIRE(!run());
+    auto future = subscribe(chase::suspend);
+    node_.fault(database::error::disk_full);
+    BC_REQUIRE(ready(future));
+    BC_REQUIRE(!query_.is_fault_locked());
+    BC_REQUIRE(await([&]() { return !node_.suspended(); }));
+}
+
 BC_AUTO_TEST_CASE(full_node__resume__faulted__not_resumed)
 {
     BC_REQUIRE(initialize());
@@ -483,6 +495,30 @@ BC_AUTO_TEST_CASE(full_node__notify__space_not_full__not_suspended)
     BC_REQUIRE(ready(future));
     BC_REQUIRE(!query_.is_full());
     BC_REQUIRE(!node_.suspended());
+}
+
+BC_AUTO_TEST_CASE(full_node__notify__space_not_full_suspended__resumed)
+{
+    BC_REQUIRE(initialize());
+    BC_REQUIRE(!start());
+    BC_REQUIRE(!run());
+    node_.suspend(error::suspended_channel);
+    BC_REQUIRE(node_.suspended());
+    node_.notify(error::success, chases::space{});
+    BC_REQUIRE(await([&]() { return !node_.suspended(); }));
+}
+
+BC_AUTO_TEST_CASE(full_node__notify__space_not_full_fault_locked__not_resumed)
+{
+    BC_REQUIRE(initialize());
+    BC_REQUIRE(!start());
+    BC_REQUIRE(!run());
+    node_.fault(error::orphan_header);
+    auto future = subscribe(chase::template_);
+    node_.notify(error::success, chases::space{});
+    node_.notify(error::success, chases::template_{ 0 });
+    BC_REQUIRE(ready(future));
+    BC_REQUIRE(node_.suspended());
 }
 
 BC_AUTO_TEST_CASE(full_node__notify__transaction__not_suspended)
