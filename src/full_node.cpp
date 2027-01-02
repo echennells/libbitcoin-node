@@ -527,9 +527,14 @@ void full_node::fault(const code& ec) NOEXCEPT
     {
         LOGF("Disk full [" << query_.get_space()
             << "] bytes required following, " << ec.message());
+
+        // Suspend before notify, as recovery resumes upon space.
+        suspend(ec);
         notify(ec, chases::space{});
+        return;
     }
-    else if (query_.is_fault())
+
+    if (query_.is_fault())
     {
         LOGF("Store fault (unrecoverable) '" << query_.get_fault().message()
             << "' following, " << ec.message());

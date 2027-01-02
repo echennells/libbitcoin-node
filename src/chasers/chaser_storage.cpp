@@ -125,9 +125,18 @@ void chaser_storage::handle_timer(const code& ec) NOEXCEPT
         return;
     }
 
-    // Store is failed or the condition is clear, cancel monitoring.
-    if (archive().is_fault() || !to_bool(archive().get_space()))
+    // Store is failed, cancel monitoring.
+    if (archive().is_fault())
         return;
+
+    // Condition is clear, but a fault may have suspended following the resume.
+    if (!to_bool(archive().get_space()))
+    {
+        if (suspended())
+            resume();
+
+        return;
+    }
 
     // There are often multiple events, each resetting the timer.
     if (!have_capacity())
